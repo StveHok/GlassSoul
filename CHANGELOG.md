@@ -1,5 +1,14 @@
 # 镜灵版本记录
 
+## 镜灵 PC 1.1.1 · 2026-12-13 · Windows x64
+
+[安装版](https://github.com/StveHok/GlassSoul/releases/download/v1.1.1/GlassSoul-PC-Setup-x64.exe) · [便携版](https://github.com/StveHok/GlassSoul/releases/download/v1.1.1/GlassSoul-PC-Portable-x64.zip) · [SHA-256 校验清单](https://github.com/StveHok/GlassSoul/releases/download/v1.1.1/GlassSoul-PC-SHA256.txt) · [使用指南](pc/README.md)
+
+- Windows 插件现有安装向导和免安装 ZIP 两种发行包，均自带桌面运行环境。首次运行请从托盘退出旧版。
+- 重复启动时唤回原窗口。配对端口被占用时显示具体端口，解除冲突后可重试。
+- 两个版本共用当前用户的设备配对、目录授权和同步数据。卸载保留这些资料。源码版的同步数据和模型配置位置另见使用指南。
+- Windows 自动构建包含桌面与连接测试、打包及安装和卸载检查。PC 包为后补附件，对应源码见发行说明中的 PC 提交，原 Android 标签保持不变。
+
 ## 1.1.1 · 2026-12-13 · Android 首个签名发行包
 
 [下载 APK](https://github.com/StveHok/GlassSoul/releases/download/v1.1.1/GlassSoul.apk) · [查看发行说明与校验文件](https://github.com/StveHok/GlassSoul/releases/tag/v1.1.1)

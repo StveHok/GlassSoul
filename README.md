@@ -6,7 +6,13 @@
 
 镜灵装在 Android 手机上。眼镜负责收音、拍摄和播报，手机负责对话、记忆和提醒。你可以自己选模型和声音，也可以把手机留在口袋里，接着上一句往下聊。
 
-**[直接下载 Android 安装包 ↓](https://github.com/StveHok/GlassSoul/releases/latest/download/GlassSoul.apk)**　·　[最新版本与校验文件](https://github.com/StveHok/GlassSoul/releases/latest)　·　[更新记录](CHANGELOG.md)
+| [下载 Android APK](https://github.com/StveHok/GlassSoul/releases/latest/download/GlassSoul.apk) | [下载 Windows 安装版](https://github.com/StveHok/GlassSoul/releases/latest/download/GlassSoul-PC-Setup-x64.exe) | [下载 Windows 便携版](https://github.com/StveHok/GlassSoul/releases/latest/download/GlassSoul-PC-Portable-x64.zip) |
+| :---: | :---: | :---: |
+| Android 7.0 及以上 · 装在手机上 | Windows 10 / 11 x64 · 安装向导 | Windows 10 / 11 x64 · 完整解压运行 |
+
+**只用眼镜对话，下载 Android 版就够了。** 想取电脑文件或提交后台任务，再任选一个 Windows 版本，无需安装 Python。
+
+[最新版本与校验文件](https://github.com/StveHok/GlassSoul/releases/latest) · [更新记录](CHANGELOG.md)
 
 <p align="center">
   <img src="docs/images/day.webp" width="31%" alt="白天的海窗和镜灵对话入口">
@@ -88,9 +94,11 @@
 
 如果回程车票和行程表在 Windows 电脑上，可以只共享一个「行程资料」文件夹。手机端的普通对话、拍照和周记都能独立使用。
 
-1. 按[Windows 插件安装说明](pc/README.md)启动插件，点「添加目录」，只勾选需要的权限。
+1. 运行[安装向导](https://github.com/StveHok/GlassSoul/releases/latest/download/GlassSoul-PC-Setup-x64.exe)，或完整解压[便携版](https://github.com/StveHok/GlassSoul/releases/latest/download/GlassSoul-PC-Portable-x64.zip)并双击 `GlassSoul-PC.exe`。点「添加目录」，只勾选需要的权限。
 2. 同一网络下选「局域网 → 生成一次性配对码」，手机打开「设置 → 我的电脑 → 局域网配对」，扫码后核对目录和权限。异地可试 P2P，连接效果取决于网络和中继。
 3. 点「查找文件」取回原件，或选一份文档，输入「找出末班车时间和上车点」，点「阅读并提问」，再查看引用原文。提交报告需另开后台分析权限，并在电脑端安装、登录相应助手。
+
+Windows 版本暂未进行代码签名。下载来源、SHA-256 校验、升级和卸载说明见[镜灵 PC 使用指南](pc/README.md)。
 
 <details>
 <summary>查看 Windows 配对界面</summary>
@@ -108,6 +116,6 @@
 
 ## 开发与许可
 
-[Android 构建指南](android/README.md) · [自动构建](https://github.com/StveHok/GlassSoul/actions/workflows/android.yml) · [架构](docs/architecture.md) · [贡献与测试](CONTRIBUTING.md) · [许可与素材来源](NOTICE.md)
+[Android 构建指南](android/README.md) · [Android 自动构建](https://github.com/StveHok/GlassSoul/actions/workflows/android.yml) · [Windows 自动构建](https://github.com/StveHok/GlassSoul/actions/workflows/windows.yml) · [架构](docs/architecture.md) · [贡献与测试](CONTRIBUTING.md) · [许可与素材来源](NOTICE.md)
 
 Android 客户端基于 [XiaoLink](https://github.com/mahdi-malv/xiaolink) 开发，沿用 [GPL v3](android/LICENSE)。Windows 插件、角色、声音与第三方素材的授权范围请分别查阅来源说明。镜灵是独立的社区项目，与小米公司没有官方关联。设备兼容性受固件、地区和系统策略影响。
