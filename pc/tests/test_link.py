@@ -105,6 +105,8 @@ async def test_consent(hub):
 async def test_jobs(hub, monkeypatch):
     pair(hub, roles=["read", "jobs"])
     monkeypatch.setattr(hub.jobs, "choices", lambda: ["codex"])
+    # Hub picks its default before the stub is installed, based on the host's PATH.
+    hub.default = "codex"
 
     async def fake(*args):
         return "测试结果"
