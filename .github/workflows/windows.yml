@@ -1,0 +1,66 @@
+name: Windows PC
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pc/**'
+      - '!pc/**/*.md'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: pc
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Install locked dependencies in a fresh environment
+        run: |
+          python -m venv .venv-pack
+          .\.venv-pack\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-windows-lock.txt
+      - name: Test desktop, LAN, P2P and single-instance behavior
+        run: .\.venv-pack\Scripts\python.exe -m pytest -q --noconftest tests/test_link.py tests/test_desktop.py
+      - name: Download and verify NSIS
+        run: |
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $sha = 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8'
+          foreach ($mirror in 'downloads','netix.dl','pilotfiber.dl') {
+            curl.exe --fail --silent --show-error --location --max-time 60 "https://$mirror.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip" -o build/nsis.zip
+            if ($LASTEXITCODE -eq 0 -and (Get-FileHash build/nsis.zip).Hash -eq $sha) { break }
+          }
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash build/nsis.zip).Hash -ne $sha) { throw 'NSIS checksum mismatch' }
+          Expand-Archive build/nsis.zip build
+      - name: Build portable ZIP, installer and checksums
+        run: .\.venv-pack\Scripts\python.exe build_windows.py
+      - name: Verify portable launch, installation, upgrade and uninstall
+        run: .\packaging\test-install.ps1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: GlassSoul-PC-${{ github.sha }}
+          path: |
+            pc/dist/GlassSoul-PC-Portable-x64.zip
+            pc/dist/GlassSoul-PC-Setup-x64.exe
+            pc/dist/GlassSoul-PC-SHA256.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

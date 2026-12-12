@@ -18,9 +18,11 @@ from .desktop_ui import Dashboard, AGENTS, BLUE, MUTED, icon, placeholder
 from app.config import Settings
 from .channel import Link, atomic
 from .hub import Hub
+from .instance import single_client
 from .files import valid_part, _is_sensitive_root
 
-PROJECT = Path(__file__).resolve().parents[2]
+FROZEN = getattr(sys, "frozen", False)
+PROJECT = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parents[2]
 START = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
@@ -30,9 +32,9 @@ class Desktop(Dashboard):
         self.loop = asyncio.new_event_loop()
         self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
         self.thread.start()
-        self.hub = Hub(
-            base or Path(os.environ["LOCALAPPDATA"]) / "GlassSoul" / "Link", Settings()
-        )
+        base = base or client_base()
+        settings = Settings(_env_file=base / ".env", data_dir=str(base / "data")) if FROZEN else Settings()
+        self.hub = Hub(base, settings)
         self.options = self.hub.base / "desktop.json"
         conf = (
             json.loads(self.options.read_text("utf8")) if self.options.exists() else {}
@@ -49,7 +51,7 @@ class Desktop(Dashboard):
         self.tray = None
         self.build()
         root.protocol("WM_DELETE_WINDOW", self.hide)
-        root.after(500, self.tick)
+        self.tick_id = root.after(500, self.tick)
         for mode in set(k.split(":")[0] for k in self.hub.devices):
             self.wait(self.ensure(mode))
 
@@ -189,7 +191,7 @@ class Desktop(Dashboard):
             self.refresh_invite()
             self.update_peers()
         finally:
-            self.root.after(1000, self.tick)
+            self.tick_id = self.root.after(1000, self.tick)
 
     def refresh_invite(self):
         if getattr(self, "request", None) and self.request.done():
@@ -215,7 +217,10 @@ class Desktop(Dashboard):
                 )
             except Exception as ex:
                 self.qr_data = None
-                self.show_status("无法生成配对码 · " + str(ex)[:72], "#b65725")
+                detail = (
+                    str(ex).strip() or f"连接初始化失败（{type(ex).__name__}），请重试"
+                )
+                self.show_status("无法生成配对码 · " + detail[:90], "#b65725")
         if self.expires:
             left = max(0, int(self.expires - time.monotonic() + 0.999))
             if left <= 0 or not self.hub.invites:
@@ -263,23 +268,27 @@ class Desktop(Dashboard):
     def startup_enabled(self):
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, START) as k:
-                return bool(winreg.QueryValueEx(k, "GlassSoulLink")[0])
+                return winreg.QueryValueEx(k, "GlassSoulLink")[0] == startup_command()
         except OSError:
             return False
 
     def startup(self):
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, START) as k:
             if self.auto.get():
-                path = Path(sys.executable).with_name("pythonw.exe")
                 winreg.SetValueEx(
                     k,
                     "GlassSoulLink",
                     0,
                     winreg.REG_SZ,
-                    f'"{path}" "{PROJECT / "mirror.pyw"}" --tray',
+                    startup_command(),
                 )
             elif self.startup_enabled():
                 winreg.DeleteValue(k, "GlassSoulLink")
+
+    def show(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
 
     def hide(self):
         if self.tray:
@@ -288,6 +297,10 @@ class Desktop(Dashboard):
             self.quit()
 
     def quit(self):
+        self.root.after_cancel(self.tick_id)
+        self.folders.unbind("<Configure>")
+        if getattr(self, "request", None):
+            self.request.cancel()
         if self.tray:
             self.tray.stop()
 
@@ -302,11 +315,14 @@ class Desktop(Dashboard):
             self.wait(stop()).result(5)
         finally:
             self.loop.call_soon_threadsafe(self.loop.stop)
+            self.thread.join(timeout=2)
+            if not self.thread.is_alive():
+                self.loop.close()
             self.root.destroy()
 
     def tray_start(self):
         def show():
-            self.root.after(0, self.root.deiconify)
+            self.root.after(0, self.show)
 
         self.tray = pystray.Icon(
             "GlassSoul",
@@ -322,8 +338,30 @@ class Desktop(Dashboard):
             self.hide()
 
 
+def client_base():
+    return Path(os.environ["LOCALAPPDATA"]) / "GlassSoul" / "Link"
+
+
+def startup_command():
+    if FROZEN:
+        return f'"{sys.executable}" --tray'
+    path = Path(sys.executable).with_name("pythonw.exe")
+    return f'"{path}" "{PROJECT / "mirror.pyw"}" --tray'
+
+
 def main():
-    root = tk.Tk()
-    desktop = Desktop(root)
-    desktop.tray_start()
-    root.mainloop()
+    # Acquire before opening the store: a duplicate must not initialize jobs or keys.
+    with single_client(client_base(), activate="--tray" not in sys.argv) as wake:
+        if wake is None:
+            return
+        root = tk.Tk()
+        desktop = Desktop(root)
+        desktop.tray_start()
+
+        def poll_wake():
+            if wake():
+                desktop.show()
+            root.after(250, poll_wake)
+
+        poll_wake()
+        root.mainloop()

@@ -1,9 +1,11 @@
 """One RPC per authenticated QUIC stream. No public HTTP gateway or API token."""
 
 import asyncio
+import errno
 import ipaddress
 import json
 import secrets
+import socket
 from pathlib import Path
 
 import iroh
@@ -40,15 +42,27 @@ class Link:
             with path.open("xb") as f:
                 f.write(secrets.token_bytes(32))
         lan = self.mode == "lan"
-        self.ep = await iroh.Endpoint.bind(
-            iroh.EndpointOptions(
-                preset=iroh.preset_minimal() if lan else iroh.preset_n0(),
-                relay_mode=iroh.RelayMode.disabled() if lan else iroh.RelayMode.default_mode(),
-                bind_addr="0.0.0.0:" + str(self.hub.ports[self.mode]),
-                secret_key=path.read_bytes(),
-                alpns=[ALPN],
-            )
+        port = self.hub.ports[self.mode]
+        options = iroh.EndpointOptions(
+            preset=iroh.preset_minimal() if lan else iroh.preset_n0(),
+            relay_mode=iroh.RelayMode.disabled() if lan else iroh.RelayMode.default_mode(),
+            bind_addr=f"0.0.0.0:{port}",
+            secret_key=path.read_bytes(),
+            alpns=[ALPN],
         )
+        try:
+            self.ep = await iroh.Endpoint.bind(options)
+        except Exception as error:
+            # Some native binding errors have an empty message. Diagnose only on failure.
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                try:
+                    probe.bind(("0.0.0.0", port))
+                except OSError as exc:
+                    if isinstance(exc, PermissionError) or exc.errno in (errno.EADDRINUSE, 10048):
+                        raise OSError(
+                            f"UDP {port} 被占用或受限。请从系统托盘退出旧版镜灵后重试。"
+                        ) from error
+            raise
         self.acceptor = asyncio.create_task(self.serve())
 
     def ticket(self, test=False):
