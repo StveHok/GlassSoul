@@ -21,8 +21,8 @@ android {
         minSdk = 24
         targetSdk = 37
         // Override these when preparing a versioned build.
-        versionCode = providers.environmentVariable("VERSION_CODE").orNull?.toInt() ?: 1
-        versionName = providers.environmentVariable("VERSION_NAME").orNull ?: "1.1.0"
+        versionCode = providers.environmentVariable("VERSION_CODE").orNull?.toInt() ?: 10101
+        versionName = providers.environmentVariable("VERSION_NAME").orNull ?: "1.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

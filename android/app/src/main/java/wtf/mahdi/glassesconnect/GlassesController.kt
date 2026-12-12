@@ -578,6 +578,7 @@ class GlassesController private constructor(private val app: Application) {
         soulSettings = { _soulUi.value.settings },
         standaloneBrain = standaloneBrain,
         onUserSpoke = { proactiveManager.onUserInitiatedOrReplied() },
+        onSpeechWarning = { message -> notices.post(message) },
     )
 
     /** High-frequency streaming chat draft isolated from [soulUi] to prevent unnecessary recompositions. */

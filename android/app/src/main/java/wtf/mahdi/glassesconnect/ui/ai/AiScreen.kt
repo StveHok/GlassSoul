@@ -312,6 +312,7 @@ fun AiScreen(listState: LazyListState) {
                 item(key = "streaming_draft_slot") {
                     StreamingDraftSlot(
                         streamingDraftFlow = vm.streamingDraft,
+                        latestTurn = turns.lastOrNull(),
                         personaName = soul.activePersona.name,
                         onPhoto = { nav.go(Route.AiPhoto(it)) },
                     )
@@ -530,17 +531,15 @@ fun AiScreen(listState: LazyListState) {
 @Composable
 private fun StreamingDraftSlot(
     streamingDraftFlow: StateFlow<StreamingChatDraft?>,
+    latestTurn: AiTurn?,
     personaName: String,
     onPhoto: (String) -> Unit,
 ) {
     val draft by streamingDraftFlow.collectAsStateWithLifecycle()
-    if (draft != null) {
-        StreamingDraftItem(
-            draft = draft!!,
-            personaName = personaName,
-            onPhoto = onPhoto,
-        )
-    }
+    val current = draft ?: return
+    // History and draft are collected separately. During handoff show just the saved row.
+    if (latestTurn?.time == current.startedAtMs && latestTurn.source == current.source) return
+    StreamingDraftItem(draft = current, personaName = personaName, onPhoto = onPhoto)
 }
 
 @Composable

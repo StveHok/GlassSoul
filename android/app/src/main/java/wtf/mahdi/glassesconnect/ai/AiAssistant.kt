@@ -39,6 +39,7 @@ class AiAssistant(
     private val soulSettings: () -> SoulSettings = { SoulSettings() },
     private val standaloneBrain: StandaloneBrain? = null,
     private val onUserSpoke: (() -> Unit)? = null,
+    private val onSpeechWarning: (String) -> Unit = {},
 ) {
     private enum class Phase { Idle, Listening, Thinking, Speaking }
     private enum class StreamPlaybackMode { NONE, CLIP, PCM }
@@ -244,7 +245,6 @@ class AiAssistant(
                 if (hasClipAudio.get() && !cancelSignal.get()) {
                     clipPlayer.finishStream()
                 }
-                _streamingDraft.value = null
                 onTurn(
                     AiTurn(
                         time = started,
@@ -263,7 +263,6 @@ class AiAssistant(
                 if (cancelSignal.get()) return@execute
                 if (hasClipAudio.get()) clipPlayer.stop()
                 if (hasPcmAudio.get()) player.stop()
-                _streamingDraft.value = null
                 val errMsg = e.message ?: "消息发送失败"
                 log("AI text turn failed: ${e.javaClass.simpleName}")
                 onTurn(
@@ -279,6 +278,7 @@ class AiAssistant(
                     ),
                 )
             } finally {
+                clearDraft(AiTurn.SOURCE_TEXT, started)
                 if (activeTextCancelSignal === cancelSignal) {
                     activeTextCancelSignal = null
                 }
@@ -546,7 +546,6 @@ class AiAssistant(
         usingRecordMic = false
         recordMicBlankUntilMs = 0L
         resolveProactiveFollowUp(ProactivePlaybackOutcome.SPOKEN_NO_FOLLOWUP)
-        _streamingDraft.value = null
         cancelPendingPhoto()
         cancelVoiceTurn()
         stopPlayback()
@@ -629,6 +628,7 @@ class AiAssistant(
             userText = standalonePhoto.needPhoto.transcript,
             partialAnswer = "",
             photoPath = file.absolutePath,
+            startedAtMs = turn.started,
         )
         turn.photoStartNano = System.nanoTime()
         log("Photo transferMs=${(System.nanoTime() - standalonePhoto.startNano) / 1_000_000L}")
@@ -639,7 +639,7 @@ class AiAssistant(
                     jpegBytes = jpeg,
                     sessionId = sid,
                     onTextDelta = { delta ->
-                        _streamingDraft.update { cur -> cur?.copy(partialAnswer = cur.partialAnswer + delta, activeTool = "") }
+                        updateVoiceDraft(cancelSignal) { it.copy(partialAnswer = it.partialAnswer + delta, activeTool = "") }
                     },
                     onAudioChunk = { chunk ->
                         enqueueStandaloneAudioChunk(seq, chunk.seq, chunk.text, chunk.audio)
@@ -648,14 +648,13 @@ class AiAssistant(
                         enqueueStandalonePcmChunk(seq, rateHz, pcmBytes)
                     },
                     onToolActive = { toolName ->
-                        _streamingDraft.update { cur -> cur?.copy(activeTool = toolName) }
+                        updateVoiceDraft(cancelSignal) { it.copy(activeTool = toolName) }
                     },
                     cancelSignal = cancelSignal,
                 )
             }
             worker.execute {
                 if (voiceTurnGeneration != seq || phase == Phase.Idle) return@execute
-                _streamingDraft.value = null
                 result.fold(
                     onSuccess = { handleStandaloneTurnResult(seq, it, allowNeedPhoto = false) },
                     onFailure = { e ->
@@ -842,6 +841,7 @@ class AiAssistant(
             source = AiTurn.SOURCE_GLASSES,
             userText = "正在识别语音…",
             partialAnswer = "",
+            startedAtMs = turn.started,
         )
         voiceTurnWorker.execute {
             val result = runCatching {
@@ -850,12 +850,10 @@ class AiAssistant(
                     sessionId = sid,
                     vadMs = vadDurationMs,
                     onTranscript = { recognized ->
-                        _streamingDraft.update { cur -> cur?.copy(userText = recognized) }
+                        updateVoiceDraft(cancelSignal) { it.copy(userText = recognized) }
                     },
                     onTextDelta = { delta ->
-                        _streamingDraft.update { cur ->
-                            cur?.copy(partialAnswer = cur.partialAnswer + delta, activeTool = "")
-                        }
+                        updateVoiceDraft(cancelSignal) { it.copy(partialAnswer = it.partialAnswer + delta, activeTool = "") }
                     },
                     onAudioChunk = { chunk ->
                         enqueueStandaloneAudioChunk(seq, chunk.seq, chunk.text, chunk.audio)
@@ -864,14 +862,13 @@ class AiAssistant(
                         enqueueStandalonePcmChunk(seq, rateHz, pcmBytes)
                     },
                     onToolActive = { toolName ->
-                        _streamingDraft.update { cur -> cur?.copy(activeTool = toolName) }
+                        updateVoiceDraft(cancelSignal) { it.copy(activeTool = toolName) }
                     },
                     cancelSignal = cancelSignal,
                 )
             }
             worker.execute {
                 if (voiceTurnGeneration != seq || phase == Phase.Idle) return@execute
-                _streamingDraft.value = null
                 result.fold(
                     onSuccess = { handleStandaloneTurnResult(seq, it, allowNeedPhoto = true) },
                     onFailure = { e ->
@@ -912,8 +909,7 @@ class AiAssistant(
                         worker.execute {
                             if (voiceTurnGeneration != seq) return@execute
                             log("AI standalone PCM playback failed: $err")
-                            turn.error = turn.error ?: "语音播报失败：$err"
-                            if (phase != Phase.Idle) finishTurn()
+                            handlePlaybackError(err)
                         }
                     },
                 )
@@ -945,8 +941,7 @@ class AiAssistant(
                         worker.execute {
                             if (voiceTurnGeneration != seq) return@execute
                             log("AI standalone playback failed: $err")
-                            turn.error = turn.error ?: "语音播报失败：$err"
-                            if (phase != Phase.Idle) finishTurn()
+                            handlePlaybackError(err)
                         }
                     },
                 )
@@ -956,6 +951,13 @@ class AiAssistant(
                 clipPlayer.enqueue(audio.bytes, audio.mimeType)
             }
         }
+    }
+
+    private fun handlePlaybackError(error: String) {
+        if (phase == Phase.Idle) return
+        val message = "语音播报失败：$error"
+        if (turn.published) onSpeechWarning(message) else turn.error = turn.error ?: message
+        finishTurn()
     }
 
     private fun handleStandaloneTurnResult(
@@ -973,7 +975,9 @@ class AiAssistant(
                     heard.clear(); heard.append(result.transcript)
                 }
                 log("Photo requested intent=${result.visionIntent}")
-                _streamingDraft.value = StreamingChatDraft(AiTurn.SOURCE_GLASSES, result.transcript, "", awaitingPhoto = true)
+                _streamingDraft.value = StreamingChatDraft(
+                    AiTurn.SOURCE_GLASSES, result.transcript, "", awaitingPhoto = true, startedAtMs = turn.started,
+                )
                 pendingStandalonePhoto = PendingStandalonePhoto(seq, result)
                 sendToGlasses(GlassesCommands.aivsMultiModal(1))
                 photoTimeout?.cancel(false)
@@ -981,7 +985,6 @@ class AiAssistant(
                     val pending = pendingStandalonePhoto
                     if (pending == null || pending.turnSeq != seq || pending.needPhoto.turnId != result.turnId) return@schedule
                     pendingStandalonePhoto = null
-                    _streamingDraft.value = null
                     sendToGlasses(GlassesCommands.aivsMultiModal(2))
                     log("AI standalone: no photo from the glasses in ${PHOTO_TIMEOUT_S}s")
                     turn.error = "眼镜未返回照片"
@@ -1002,7 +1005,8 @@ class AiAssistant(
                 turn.personaId = result.personaId
                 turn.toolSummary = result.toolSummary
                 turn.visualMemorySaved = result.visualMemorySaved
-                turn.take(heard, said)
+                // Publish the finished text before retiring the draft. Audio may play for many more seconds.
+                commitTurn()
                 if (currentStreamHasAudio) {
                     when (currentStreamMode) {
                         StreamPlaybackMode.PCM -> player.finishPcmStream(currentPcmStreamGen)
@@ -1112,11 +1116,32 @@ class AiAssistant(
         idleClose?.cancel(false)
     }
 
-    /** Sends the current turn to the history once; empty turns (nothing heard, nothing said) are dropped. */
+    private fun updateVoiceDraft(signal: AtomicBoolean, update: (StreamingChatDraft) -> StreamingChatDraft) {
+        _streamingDraft.update { draft ->
+            if (draft?.source == AiTurn.SOURCE_GLASSES && activeTurnCancelSignal === signal && !signal.get()) {
+                update(draft)
+            } else draft
+        }
+    }
+
+    private fun clearDraft(source: String, started: Long) {
+        _streamingDraft.update { draft -> draft?.takeUnless { it.source == source && it.startedAtMs == started } }
+    }
+
+    /** Completion, interruption and follow-up can all reach here for the same voice turn. */
     private fun commitTurn() {
-        turn.take(heard, said)
         val t = turn
-        turn = TurnDraft()
+        if (t.published) return
+        t.published = true
+        t.take(heard, said)
+        try {
+            publishTurn(t)
+        } finally {
+            clearDraft(AiTurn.SOURCE_GLASSES, t.started)
+        }
+    }
+
+    private fun publishTurn(t: TurnDraft) {
         if (t.question.isBlank() && t.answer.isBlank() && t.photo == null && !t.captured && (t.error == null || t.error == "已停止")) return
         onTurn(
             AiTurn(
@@ -1164,6 +1189,7 @@ class AiAssistant(
         var source: String = AiTurn.SOURCE_GLASSES,
     ) {
         val started = System.currentTimeMillis()
+        var published = false
         val question = StringBuilder()
         val answer = StringBuilder()
         var photoStartNano: Long? = null
