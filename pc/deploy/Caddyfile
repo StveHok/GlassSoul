@@ -1,0 +1,47 @@
+# XiaoLink Gateway Public IPv6 HTTPS Edge Proxy (Caddy + alidns DNS-01)
+# Security layer 2:
+# - Never opens port 80 (auto_https disable_redirects) or admin port 2019 (admin off).
+# - Strict route whitelist: ONLY glasses turn/power, GlassSoul PC plugin (/v1/plugin/*), and sync (/v1/sync/*) APIs are proxied.
+# - Everything else (/, /v1/dashboard/*, /v1/photos/*, /v1/config/*, /v1/personas*, /v1/memory/*, /v1/assistant/*, /v1/agent/*, /docs, etc.) returns 404.
+# - Enforces 10MB body size limit and injects untamperable X-Public-Edge & X-Real-IP headers.
+{
+	admin off
+	auto_https disable_redirects
+}
+
+{$PUBLIC_DOMAIN:your-domain.example.com}:{$PUBLIC_HTTPS_PORT:18443} {
+	tls {
+		protocols tls1.2 tls1.3
+		dns alidns {
+			access_key_id {$ALIYUN_ACCESS_KEY_ID}
+			access_key_secret {$ALIYUN_ACCESS_KEY_SECRET}
+		}
+		resolvers 223.5.5.5 119.29.29.29
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+	}
+
+	request_body {
+		max_size 10MB
+	}
+
+	@allowed_api {
+		path /v1/health /v1/turn /v1/turn/*/photo /v1/power /v1/plugin/capabilities /v1/plugin/tools/execute /v1/plugin/confirmations/*/approve /v1/plugin/confirmations/*/reject /v1/plugin/events/pending /v1/sync/delta /v1/sync/visuals/*/photo
+	}
+
+	handle @allowed_api {
+		reverse_proxy 127.0.0.1:{$PORT:8765} {
+			flush_interval -1
+			header_up X-Public-Edge "1"
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}
