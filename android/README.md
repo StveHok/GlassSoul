@@ -2,6 +2,8 @@
 
 [返回项目首页](../README.md) · [任选电脑插件](../pc/README.md) · [数据流向](../docs/privacy.md)
 
+**只想安装？** [直接下载 GlassSoul.apk](https://github.com/StveHok/GlassSoul/releases/latest/download/GlassSoul.apk)，或从[最新发行版](https://github.com/StveHok/GlassSoul/releases/latest)的 Assets 下载。安装后按[配对与声音教程](../README.md#安装与配对)操作。早期调试包与发行包签名不同，卸载前请先保留数据。
+
 ## 从源码构建
 
 - 客户端采用 Kotlin、Jetpack Compose 和 Gradle Wrapper。最低 Android API 24，编译及目标 API 37。代码命名空间沿用 `wtf.mahdi.glassesconnect`，安装包名为 `com.glasssoul.app`。
@@ -27,7 +29,15 @@ cd android
 
 调试包在 `app/build/outputs/apk/debug/app-debug.apk`。通过 USB 调试连接手机后使用 `adb devices` 核对目标，再执行 `adb -s DEVICE_SERIAL install app/build/outputs/apk/debug/app-debug.apk`。请用实际序列号替换 `DEVICE_SERIAL`。首次安装由开发机生成调试签名。遇到 `INSTALL_FAILED_UPDATE_INCOMPATIBLE` 表示签名不一致，删除旧包会丢失本机数据，优先使用原签名构建或独立测试设备。
 
-可选变量 `VERSION_NAME` 和 `VERSION_CODE` 用于指定版本，默认分别为 `1.1.0`、`1`。发布签名仅在本机或受保护的构建环境中提供，见 [app/build.gradle.kts](app/build.gradle.kts)。不要把签名文件、密码、配对码或个人配置提交到仓库。
+可选变量 `VERSION_NAME` 和 `VERSION_CODE` 用于指定版本，默认分别为 `1.1.1`、`10101`。命令行安装 SDK 时，Android 17 的包名是 `platforms;android-37.0`，构建工具为 `build-tools;37.0.0`。
+
+## 自动构建与发行
+
+[Android APK 工作流](../.github/workflows/android.yml)在主分支的 Android 代码或工作流变更时运行，也可在 Actions 手动运行。它执行单元测试，生成调试包和未签名的 Release 包，构建产物保留 7 天。调试签名可能随运行变化。普通用户请使用 Releases 中的签名包。
+
+发行时在可信环境对同一版本运行 `:app:assembleRelease`，按 [app/build.gradle.kts](app/build.gradle.kts) 提供签名配置，或用 Android Build Tools 的 `apksigner` 签署未签名包。用 `apksigner verify --verbose --print-certs` 核对签名，核对版本号和安装结果后再生成 SHA-256 校验文件。更新时使用相同发行密钥并递增版本号。将 `GlassSoul.apk` 和 `GlassSoul.apk.sha256` 附在对应标签的正式 Release，保持文件名不变，首页直链就会指向最新版本。
+
+发行密钥留在本机，工作流只有仓库读取权限。不要把签名文件、密码、配对码或个人配置提交到仓库。
 
 ## 第一次打开
 
